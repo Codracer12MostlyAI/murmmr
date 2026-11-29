@@ -1,0 +1,53 @@
+# Render Blueprint: one web service (API + Socket.io + built client) and a
+# PostgreSQL database. Deploy with "New → Blueprint" and point it at this repo.
+#
+# Defaults to Render's free plans. Free web services sleep after ~15 minutes
+# without traffic (the first visit then takes ~1 minute) and have no persistent
+# disk, so uploaded files reset on every deploy/restart. For persistent uploads,
+# switch `plan` to `starter` and uncomment the `disk` block and UPLOAD_DIR.
+databases:
+  - name: murmur-db
+    plan: free
+    databaseName: murmur
+    user: murmur
+
+services:
+  - type: web
+    name: murmur
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    # disk:
+    #   name: murmur-uploads
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: murmur-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # - key: UPLOAD_DIR
+      #   value: /var/data/uploads
+      # Seed demo users/server/messages the first time the database is empty.
+      - key: SEED_DEMO
+        value: "true"
+      # Stripe (test mode). Leave empty to deploy without billing.
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      # Lets the premium flow be tried without Stripe keys (purchases activate
+      # instantly, no payment). Set to "false" once real Stripe keys are in.
+      - key: ALLOW_SIMULATED_BILLING
+        value: "true"
+      # Optional: TURN servers for voice behind strict NATs, as JSON.
+      - key: ICE_SERVERS_JSON
+        sync: false

@@ -1,0 +1,366 @@
+// Murmur data model.
+// The provider is switched between sqlite (dev) and postgresql (prod) by
+// scripts/select-db-provider.mjs, so this file sticks to types both support:
+// enums are plain strings and JSON lives in String columns.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  username         String    @unique
+  displayName      String
+  passwordHash     String
+  avatarUrl        String?
+  bannerUrl        String?
+  bio              String    @default("")
+  customStatus     String    @default("")
+  /// online | idle | dnd | invisible (the user's chosen status)
+  status           String    @default("online")
+  themePrimary     String?
+  themeAccent      String?
+  /// JSON: appearance, notifications, keybinds
+  settings         String    @default("{}")
+  /// Chorus tier from a Stripe subscription: none | basic | premium
+  subTier          String    @default("none")
+  subUntil         DateTime?
+  /// Chorus tier from redeemed gift codes
+  giftTier         String    @default("none")
+  giftUntil        DateTime?
+  premiumSince     DateTime?
+  stripeCustomerId String?   @unique
+  createdAt        DateTime  @default(now())
+
+  memberships    Member[]
+  ownedServers   Server[]           @relation("ServerOwner")
+  messages       Message[]
+  reactions      Reaction[]
+  readStates     ReadState[]
+  dmChannels     ChannelRecipient[]
+  relationships  Relationship[]     @relation("RelUser")
+  relatedTo      Relationship[]     @relation("RelTarget")
+  subscriptions  Subscription[]
+  boosts         Boost[]
+  giftsPurchased GiftCode[]         @relation("GiftPurchaser")
+  giftsRedeemed  GiftCode[]         @relation("GiftRedeemer")
+  invitesCreated Invite[]
+  bans           Ban[]
+}
+
+model Server {
+  id         String   @id @default(cuid())
+  name       String
+  iconUrl    String?
+  bannerUrl  String?
+  ownerId    String
+  /// custom invite code, unlocked at boost level 3
+  vanityCode String?  @unique
+  createdAt  DateTime @default(now())
+
+  owner      User       @relation("ServerOwner", fields: [ownerId], references: [id])
+  members    Member[]
+  channels   Channel[]
+  categories Category[]
+  roles      Role[]
+  invites    Invite[]
+  emojis     Emoji[]
+  stickers   Sticker[]
+  boosts     Boost[]
+  bans       Ban[]
+}
+
+model Category {
+  id       String @id @default(cuid())
+  serverId String
+  name     String
+  position Int    @default(0)
+
+  server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  channels Channel[]
+
+  @@index([serverId])
+}
+
+model Channel {
+  id            String    @id @default(cuid())
+  serverId      String?
+  categoryId    String?
+  name          String    @default("")
+  /// text | voice | dm | group_dm
+  type          String    @default("text")
+  topic         String    @default("")
+  position      Int       @default(0)
+  /// owner of a group DM
+  ownerId       String?
+  /// "<userA>:<userB>" (sorted) for 1-on-1 DMs so each pair has one channel
+  dmKey         String?   @unique
+  iconUrl       String?
+  lastMessageAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  server     Server?            @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  category   Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  messages   Message[]
+  recipients ChannelRecipient[]
+  readStates ReadState[]
+
+  @@index([serverId])
+}
+
+model ChannelRecipient {
+  channelId String
+  userId    String
+  /// false when the user has closed the DM from their list
+  open      Boolean @default(true)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+model Member {
+  id       String   @id @default(cuid())
+  serverId String
+  userId   String
+  nickname String?
+  joinedAt DateTime @default(now())
+
+  server Server       @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles  MemberRole[]
+
+  @@unique([serverId, userId])
+  @@index([userId])
+}
+
+model Role {
+  id          String  @id @default(cuid())
+  serverId    String
+  name        String
+  color       String  @default("#9aa7b4")
+  /// bitfield, see shared/constants.ts
+  permissions Int     @default(0)
+  position    Int     @default(0)
+  /// the implicit @everyone role
+  isDefault   Boolean @default(false)
+  /// show members with this role in their own group in the member list
+  hoist       Boolean @default(true)
+
+  server  Server       @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  members MemberRole[]
+
+  @@index([serverId])
+}
+
+model MemberRole {
+  memberId String
+  roleId   String
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, roleId])
+}
+
+model Ban {
+  serverId  String
+  userId    String
+  reason    String   @default("")
+  createdAt DateTime @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, userId])
+}
+
+model Invite {
+  code      String    @id
+  serverId  String
+  creatorId String
+  maxUses   Int?
+  uses      Int       @default(0)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  server  Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  creator User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
+}
+
+model Message {
+  id              String    @id @default(cuid())
+  channelId       String
+  authorId        String
+  content         String    @default("")
+  /// default | system | gift
+  type            String    @default("default")
+  replyToId       String?
+  stickerId       String?
+  editedAt        DateTime?
+  pinned          Boolean   @default(false)
+  mentionEveryone Boolean   @default(false)
+  /// JSON string[] of user ids
+  mentions        String    @default("[]")
+  /// JSON string[] of role ids
+  mentionRoles    String    @default("[]")
+  /// JSON link-preview embeds
+  embeds          String    @default("[]")
+  createdAt       DateTime  @default(now())
+
+  channel     Channel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author      User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  replyTo     Message?     @relation("Replies", fields: [replyToId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  replies     Message[]    @relation("Replies")
+  sticker     Sticker?     @relation(fields: [stickerId], references: [id], onDelete: SetNull)
+  attachments Attachment[]
+  reactions   Reaction[]
+
+  @@index([channelId, createdAt])
+}
+
+model Attachment {
+  id          String  @id @default(cuid())
+  messageId   String
+  url         String
+  filename    String
+  size        Int
+  contentType String
+  width       Int?
+  height      Int?
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  /// unicode emoji or "name:emojiId" for custom emoji
+  emoji     String
+  isSuper   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+}
+
+model ReadState {
+  userId       String
+  channelId    String
+  lastReadAt   DateTime @default(now())
+  mentionCount Int      @default(0)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([userId, channelId])
+}
+
+model Relationship {
+  userId    String
+  targetId  String
+  /// friend | outgoing | incoming | blocked
+  type      String
+  createdAt DateTime @default(now())
+
+  user   User @relation("RelUser", fields: [userId], references: [id], onDelete: Cascade)
+  target User @relation("RelTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@id([userId, targetId])
+  @@index([targetId])
+}
+
+model Emoji {
+  id        String   @id @default(cuid())
+  serverId  String
+  name      String
+  url       String
+  animated  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
+}
+
+model Sticker {
+  id        String   @id @default(cuid())
+  serverId  String
+  name      String
+  url       String
+  createdAt DateTime @default(now())
+
+  server   Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([serverId])
+}
+
+model Subscription {
+  id                   String    @id @default(cuid())
+  userId               String
+  stripeSubscriptionId String    @unique
+  /// premium | boost
+  kind                 String
+  /// basic_monthly | basic_yearly | premium_monthly | premium_yearly | boost_monthly
+  plan                 String
+  quantity             Int       @default(1)
+  /// active | trialing | past_due | canceled | incomplete | unpaid
+  status               String
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Boost {
+  id             String    @id @default(cuid())
+  userId         String
+  serverId       String?
+  /// premium (included with Chorus) | purchase (bought separately)
+  source         String
+  subscriptionId String?
+  expiresAt      DateTime?
+  assignedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  server Server? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+
+  @@index([serverId])
+  @@index([userId])
+}
+
+model GiftCode {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  purchaserId     String
+  tier            String
+  months          Int       @default(1)
+  /// pending (awaiting payment) | ready | redeemed
+  status          String    @default("pending")
+  stripeSessionId String?   @unique
+  redeemedById    String?
+  redeemedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  purchaser  User  @relation("GiftPurchaser", fields: [purchaserId], references: [id], onDelete: Cascade)
+  redeemedBy User? @relation("GiftRedeemer", fields: [redeemedById], references: [id], onDelete: SetNull)
+}

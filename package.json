@@ -1,0 +1,31 @@
+{
+  "name": "murmur",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Murmur \u2014 a real-time chat app with servers, DMs, voice and the Chorus premium tier.",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "setup": "node -e \"const f=require('fs');if(!f.existsSync('server/.env'))f.copyFileSync('.env.example','server/.env')\" && npm run db:push -w server && npm run seed -w server",
+    "build": "npm run build -w server && npm run build -w client",
+    "start": "npm run start -w server",
+    "seed": "npm run seed -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
+    "test:smoke": "node server/scripts/smoke-test.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "prisma@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "esbuild@0.28.2": true
+  }
+}

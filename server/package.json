@@ -1,0 +1,39 @@
+{
+  "name": "@murmur/server",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "build": "node scripts/select-db-provider.mjs && prisma generate",
+    "db:push": "node scripts/select-db-provider.mjs && prisma db push",
+    "start": "prisma db push --skip-generate && tsx src/index.ts",
+    "seed": "tsx prisma/seed.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.5.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.1",
+    "prisma": "6.19.3",
+    "socket.io": "^4.8.1",
+    "stripe": "^18.2.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.2",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.3",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.0.0",
+    "@types/node": "^24.0.0",
+    "socket.io-client": "^4.8.1"
+  }
+}
